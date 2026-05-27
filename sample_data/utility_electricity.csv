@@ -1,0 +1,16 @@
+meter_id,site,billing_period,quantity,unit,tariff_type
+MTR-DEL-001,Delhi HQ,18-Mar-2024 to 22-Apr-2024,12000,kWh,commercial
+MTR-DEL-002,Delhi HQ,18-Mar-2024 to 22-Apr-2024,9.5,MWh,commercial
+MTR-DEL-003,Delhi HQ,23-Apr-2024 to 20-May-2024,11200,kWh,commercial
+MTR-BLR-001,Bangalore Office,05-Mar-2024 to 04-Apr-2024,8.4,MWh,industrial
+MTR-BLR-002,Bangalore Office,05-Apr-2024 to 03-May-2024,7800,kWh,industrial
+MTR-BLR-003,Bangalore Office,04-May-2024 to 02-Jun-2024,7600,kWh,industrial
+MTR-MUM-001,Mumbai Plant,15-Mar-2024 to 14-Apr-2024,18.2,MWh,industrial
+MTR-MUM-001,Mumbai Plant,15-Apr-2024 to 14-May-2024,19.1,MWh,industrial
+MTR-MUM-002,Mumbai Plant,16-Apr-2024 to 15-May-2024,21000,units,industrial
+MTR-CHN-001,Chennai DC,01-Apr-2024 to 30-Apr-2024,6400,kWh,commercial
+MTR-CHN-002,Chennai DC,01-May-2024 to 31-May-2024,6.8,MWh,commercial
+MTR-CHN-003,Chennai DC,15-May-2024 to 12-Jun-2024,5300,kWh,commercial
+MTR-PUN-001,Pune Lab,10-Mar-2024 to 09-Apr-2024,4200,kWh,commercial
+MTR-PUN-001,Pune Lab,10-Apr-2024 to 09-May-2024,4.4,MWh,commercial
+MTR-PUN-002,Pune Lab,10-May-2024 to 08-Jun-2024,3900,kWh,commercial
