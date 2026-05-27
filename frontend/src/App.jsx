@@ -1,63 +1,13 @@
-import { NavLink, Route, Routes } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { NavLink, Route, Routes, useParams } from 'react-router-dom'
 
-const summaryCards = [
-  { label: 'Scope 1', value: '12,480', unit: 'kg CO2e', trend: '+4.1%' },
-  { label: 'Scope 2', value: '64,220', unit: 'kg CO2e', trend: '-2.7%' },
-  { label: 'Scope 3', value: '102,910', unit: 'kg CO2e', trend: '+8.9%' },
-]
-
-const recentJobs = [
-  { id: 41, source: 'SAP', status: 'done', rows: 20, errors: 2, uploaded: '2024-02-10' },
-  { id: 40, source: 'Utility', status: 'processing', rows: 15, errors: 0, uploaded: '2024-02-09' },
-  { id: 39, source: 'Travel', status: 'done', rows: 25, errors: 1, uploaded: '2024-02-08' },
-]
-
-const reviewRows = [
-  {
-    id: 901,
-    category: 'Flight',
-    activity: '6,550 km',
-    co2e: '1,670 kg',
-    source: 'EMP-1007',
-    suspicious: true,
-    reason: 'Activity value is over 3x the job average',
-  },
-  {
-    id: 902,
-    category: 'Electricity',
-    activity: '21,000 kWh',
-    co2e: '17,220 kg',
-    source: 'MTR-MUM-002',
-    suspicious: true,
-    reason: 'Unit could not be normalized',
-  },
-  {
-    id: 903,
-    category: 'Fuel',
-    activity: '450 liters',
-    co2e: '1,206 kg',
-    source: 'PLANT_IN_MH_001',
-    suspicious: false,
-    reason: '',
-  },
-]
-
-const jobRows = [
-  { row: 7, status: 'error', message: 'Missing quantity or unit', raw: 'Menge: , Einheit: liters' },
-  { row: 11, status: 'error', message: 'Missing quantity or unit', raw: 'Menge: 220, Einheit: ' },
-]
-
-const approvedRows = [
-  { id: 801, category: 'Fuel', activity: '1200 liters', co2e: '3,216 kg', locked: true },
-  { id: 802, category: 'Hotel', activity: '4 nights', co2e: '124 kg', locked: true },
-  { id: 803, category: 'Electricity', activity: '8,400 kWh', co2e: '6,888 kg', locked: true },
-]
+import { apiRequest } from './api.js'
 
 const navItems = [
   { to: '/', label: 'Dashboard' },
   { to: '/upload', label: 'Upload' },
   { to: '/jobs', label: 'Jobs' },
-  { to: '/jobs/41', label: 'Job Detail' },
+  { to: '/jobs/1', label: 'Job Detail' },
   { to: '/review', label: 'Review Queue' },
   { to: '/approved', label: 'Approved Records' },
 ]
@@ -112,8 +62,62 @@ function App() {
 }
 
 function Dashboard() {
+  const [summary, setSummary] = useState(null)
+  const [jobs, setJobs] = useState([])
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let isMounted = true
+    const loadData = async () => {
+      try {
+        const [summaryData, jobsData] = await Promise.all([
+          apiRequest('/api/emissions/summary/'),
+          apiRequest('/api/ingest/jobs/'),
+        ])
+        if (!isMounted) {
+          return
+        }
+        setSummary(summaryData)
+        setJobs(jobsData)
+      } catch (err) {
+        if (isMounted) {
+          setError('Unable to load dashboard data. Check the API URL and CORS settings.')
+        }
+      }
+    }
+    loadData()
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
+  const summaryCards = useMemo(() => {
+    if (!summary) {
+      return [
+        { label: 'Scope 1', value: '—', unit: 'kg CO2e', trend: '—' },
+        { label: 'Scope 2', value: '—', unit: 'kg CO2e', trend: '—' },
+        { label: 'Scope 3', value: '—', unit: 'kg CO2e', trend: '—' },
+      ]
+    }
+    return [
+      { label: 'Scope 1', value: formatNumber(summary.scope_1_total), unit: 'kg CO2e', trend: '—' },
+      { label: 'Scope 2', value: formatNumber(summary.scope_2_total), unit: 'kg CO2e', trend: '—' },
+      { label: 'Scope 3', value: formatNumber(summary.scope_3_total), unit: 'kg CO2e', trend: '—' },
+    ]
+  }, [summary])
+
+  const recentJobs = jobs.slice(0, 5).map((job) => ({
+    id: job.id,
+    source: job.source_type,
+    status: job.status,
+    rows: job.row_count,
+    errors: job.error_count,
+    uploaded: new Date(job.uploaded_at).toISOString().slice(0, 10),
+  }))
+
   return (
     <section className="page">
+      {error && <div className="alert">{error}</div>}
       <div className="card-grid">
         {summaryCards.map((card) => (
           <div key={card.label} className="card">
@@ -132,7 +136,7 @@ function Dashboard() {
       <div className="panel">
         <div className="panel-header">
           <h2>Recent ingestion jobs</h2>
-          <span className="pill">3 active</span>
+          <span className="pill">{recentJobs.length} active</span>
         </div>
         <table>
           <thead>
@@ -164,24 +168,81 @@ function Dashboard() {
 }
 
 function UploadPage() {
+  const [clients, setClients] = useState([])
+  const [clientId, setClientId] = useState('')
+  const [sourceType, setSourceType] = useState('sap')
+  const [file, setFile] = useState(null)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let isMounted = true
+    const loadClients = async () => {
+      try {
+        const data = await apiRequest('/api/clients/')
+        if (isMounted) {
+          setClients(data)
+          if (data[0]) {
+            setClientId(String(data[0].id))
+          }
+        }
+      } catch (err) {
+        if (isMounted) {
+          setError('Unable to load clients. Create a client first in the API.')
+        }
+      }
+    }
+    loadClients()
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
+  const handleUpload = async () => {
+    setError('')
+    setMessage('')
+    if (!clientId || !file) {
+      setError('Select a client and choose a CSV file before uploading.')
+      return
+    }
+    const formData = new FormData()
+    formData.append('client_id', clientId)
+    formData.append('source_type', sourceType)
+    formData.append('file', file)
+    try {
+      const job = await apiRequest('/api/ingest/upload/', {
+        method: 'POST',
+        body: formData,
+      })
+      setMessage(`Upload successful. Job #${job.id} created.`)
+    } catch (err) {
+      setError('Upload failed. Check the CSV format and try again.')
+    }
+  }
+
   return (
     <section className="page">
       <div className="panel split">
         <div>
           <h2>Upload data</h2>
           <p>Choose the client, source type, and CSV file to ingest.</p>
+          {error && <div className="alert">{error}</div>}
+          {message && <div className="alert">{message}</div>}
           <div className="form-grid">
             <label>
               Client
-              <select defaultValue="indigo">
-                <option value="indigo">Indigo Manufacturing</option>
-                <option value="northwind">Northwind Logistics</option>
-                <option value="atlas">Atlas Retail</option>
+              <select value={clientId} onChange={(event) => setClientId(event.target.value)}>
+                {clients.length === 0 && <option value="">No clients yet</option>}
+                {clients.map((client) => (
+                  <option key={client.id} value={client.id}>
+                    {client.name}
+                  </option>
+                ))}
               </select>
             </label>
             <label>
               Source type
-              <select defaultValue="sap">
+              <select value={sourceType} onChange={(event) => setSourceType(event.target.value)}>
                 <option value="sap">SAP Fuel & Procurement</option>
                 <option value="utility">Utility Electricity</option>
                 <option value="travel">Corporate Travel</option>
@@ -189,10 +250,14 @@ function UploadPage() {
             </label>
             <label>
               CSV file
-              <input type="file" accept=".csv" />
+              <input
+                type="file"
+                accept=".csv"
+                onChange={(event) => setFile(event.target.files?.[0] || null)}
+              />
             </label>
           </div>
-          <button className="btn primary">Upload & Parse</button>
+          <button className="btn primary" onClick={handleUpload}>Upload & Parse</button>
         </div>
         <div className="upload-hint">
           <h3>What happens next?</h3>
@@ -209,6 +274,36 @@ function UploadPage() {
 }
 
 function JobsPage() {
+  const [jobs, setJobs] = useState([])
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let isMounted = true
+    apiRequest('/api/ingest/jobs/')
+      .then((data) => {
+        if (isMounted) {
+          setJobs(data)
+        }
+      })
+      .catch(() => {
+        if (isMounted) {
+          setError('Unable to load ingestion jobs.')
+        }
+      })
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
+  const rows = jobs.map((job) => ({
+    id: job.id,
+    source: job.source_type,
+    status: job.status,
+    rows: job.row_count,
+    errors: job.error_count,
+    uploaded: new Date(job.uploaded_at).toISOString().slice(0, 10),
+  }))
+
   return (
     <section className="page">
       <div className="panel">
@@ -220,6 +315,7 @@ function JobsPage() {
             <button className="btn ghost">Last 30 days</button>
           </div>
         </div>
+        {error && <div className="alert">{error}</div>}
         <table>
           <thead>
             <tr>
@@ -232,7 +328,7 @@ function JobsPage() {
             </tr>
           </thead>
           <tbody>
-            {recentJobs.map((job) => (
+            {rows.map((job) => (
               <tr key={job.id}>
                 <td>#{job.id}</td>
                 <td>{job.source}</td>
@@ -250,15 +346,47 @@ function JobsPage() {
 }
 
 function JobDetailPage() {
+  const { jobId } = useParams()
+  const [job, setJob] = useState(null)
+  const [rawRows, setRawRows] = useState([])
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let isMounted = true
+    apiRequest(`/api/ingest/jobs/${jobId}/`)
+      .then((data) => {
+        if (isMounted) {
+          setJob(data)
+          setRawRows(data.raw_rows || [])
+        }
+      })
+      .catch(() => {
+        if (isMounted) {
+          setError('Unable to load job details.')
+        }
+      })
+    return () => {
+      isMounted = false
+    }
+  }, [jobId])
+
+  const jobRows = rawRows.map((row) => ({
+    row: row.row_number,
+    status: row.parse_status,
+    message: row.error_message || '—',
+    raw: JSON.stringify(row.raw_json),
+  }))
+
   return (
     <section className="page">
       <div className="panel">
         <div className="panel-header">
-          <h2>Job 41 - SAP Fuel Export</h2>
-          <StatusBadge status="done" />
+          <h2>Job {job?.id || jobId}</h2>
+          <StatusBadge status={job?.status || 'pending'} />
         </div>
+        {error && <div className="alert">{error}</div>}
         <div className="alert">
-          <strong>2 rows need attention.</strong>
+          <strong>{jobRows.length} rows need attention.</strong>
           <p>Fix the missing quantities or units to keep the audit trail clean.</p>
         </div>
         <table>
@@ -274,7 +402,7 @@ function JobDetailPage() {
             {jobRows.map((row) => (
               <tr key={row.row} className="row-error">
                 <td>{row.row}</td>
-                <td><StatusBadge status="failed" label="Error" /></td>
+                <td><StatusBadge status={row.status === 'error' ? 'failed' : 'done'} label="Error" /></td>
                 <td>{row.message}</td>
                 <td className="mono">{row.raw}</td>
               </tr>
@@ -287,13 +415,55 @@ function JobDetailPage() {
 }
 
 function ReviewQueue() {
+  const [records, setRecords] = useState([])
+  const [error, setError] = useState('')
+
+  const loadRecords = async () => {
+    try {
+      const data = await apiRequest('/api/emissions/?review_status=pending')
+      setRecords(data)
+    } catch (err) {
+      setError('Unable to load review queue.')
+    }
+  }
+
+  useEffect(() => {
+    loadRecords()
+  }, [])
+
+  const handleReview = async (recordId, status) => {
+    try {
+      await apiRequest(`/api/emissions/${recordId}/review/`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ review_status: status, reviewed_by: 'Analyst' }),
+      })
+      loadRecords()
+    } catch (err) {
+      setError('Unable to update review status.')
+    }
+  }
+
+  const reviewRows = records.map((record) => ({
+    id: record.id,
+    category: record.category,
+    activity: `${formatNumber(record.activity_value)} ${record.activity_unit}`,
+    co2e: `${formatNumber(record.co2e_kg)} kg`,
+    source: record.source_label || '—',
+    suspicious: record.is_suspicious,
+    reason: record.suspicion_reason || '',
+  }))
+
   return (
     <section className="page">
       <div className="panel">
         <div className="panel-header">
           <h2>Review queue</h2>
-          <span className="pill warning">2 suspicious</span>
+          <span className="pill warning">{reviewRows.filter((row) => row.suspicious).length} suspicious</span>
         </div>
+        {error && <div className="alert">{error}</div>}
         <table>
           <thead>
             <tr>
@@ -315,8 +485,12 @@ function ReviewQueue() {
                 <td>{row.source}</td>
                 <td>
                   <div className="action-group">
-                    <button className="btn success">Approve</button>
-                    <button className="btn danger">Reject</button>
+                    <button className="btn success" onClick={() => handleReview(row.id, 'approved')}>
+                      Approve
+                    </button>
+                    <button className="btn danger" onClick={() => handleReview(row.id, 'rejected')}>
+                      Reject
+                    </button>
                   </div>
                   {row.suspicious && <p className="reason">{row.reason}</p>}
                 </td>
@@ -330,6 +504,23 @@ function ReviewQueue() {
 }
 
 function ApprovedRecords() {
+  const [records, setRecords] = useState([])
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    apiRequest('/api/emissions/?review_status=approved')
+      .then((data) => setRecords(data))
+      .catch(() => setError('Unable to load approved records.'))
+  }, [])
+
+  const approvedRows = records.map((record) => ({
+    id: record.id,
+    category: record.category,
+    activity: `${formatNumber(record.activity_value)} ${record.activity_unit}`,
+    co2e: `${formatNumber(record.co2e_kg)} kg`,
+    locked: record.is_locked,
+  }))
+
   return (
     <section className="page">
       <div className="panel">
@@ -337,6 +528,7 @@ function ApprovedRecords() {
           <h2>Approved & locked records</h2>
           <span className="pill">Read-only</span>
         </div>
+        {error && <div className="alert">{error}</div>}
         <table>
           <thead>
             <tr>
@@ -372,6 +564,17 @@ function StatusBadge({ status, label }) {
     failed: 'danger',
   }
   return <span className={`pill ${map[status] || 'info'}`}>{label || status}</span>
+}
+
+function formatNumber(value) {
+  if (value === null || value === undefined) {
+    return '—'
+  }
+  const number = Number(value)
+  if (Number.isNaN(number)) {
+    return value
+  }
+  return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(number)
 }
 
 export default App
