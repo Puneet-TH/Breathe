@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { NavLink, Route, Routes, useParams } from 'react-router-dom'
+import { NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 
 import { apiRequest } from './api.js'
 
@@ -13,6 +13,8 @@ const navItems = [
 ]
 
 function App() {
+  const navigate = useNavigate()
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -43,8 +45,9 @@ function App() {
             <p>Track ingestion, validate anomalies, and approve records before audit.</p>
           </div>
           <div className="topbar-actions">
-            <button className="btn ghost">Export summary</button>
-            <button className="btn primary">New upload</button>
+            <button className="btn primary" onClick={() => navigate('/upload')}>
+              New upload
+            </button>
           </div>
         </header>
 
@@ -168,55 +171,39 @@ function Dashboard() {
 }
 
 function UploadPage() {
-  const [clients, setClients] = useState([])
-  const [clientId, setClientId] = useState('')
+  const [clientName, setClientName] = useState('')
   const [sourceType, setSourceType] = useState('sap')
   const [file, setFile] = useState(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    let isMounted = true
-    const loadClients = async () => {
-      try {
-        const data = await apiRequest('/api/clients/')
-        if (isMounted) {
-          setClients(data)
-          if (data[0]) {
-            setClientId(String(data[0].id))
-          }
-        }
-      } catch (err) {
-        if (isMounted) {
-          setError('Unable to load clients. Create a client first in the API.')
-        }
-      }
-    }
-    loadClients()
-    return () => {
-      isMounted = false
-    }
-  }, [])
-
   const handleUpload = async () => {
     setError('')
     setMessage('')
-    if (!clientId || !file) {
-      setError('Select a client and choose a CSV file before uploading.')
+    const trimmedName = clientName.trim()
+    if (!trimmedName || !file) {
+      setError('Enter a client name and choose a CSV file before uploading.')
       return
     }
-    const formData = new FormData()
-    formData.append('client_id', clientId)
-    formData.append('source_type', sourceType)
-    formData.append('file', file)
     try {
+      const client = await apiRequest('/api/clients/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ name: trimmedName }),
+      })
+      const formData = new FormData()
+      formData.append('client_id', client.id)
+      formData.append('source_type', sourceType)
+      formData.append('file', file)
       const job = await apiRequest('/api/ingest/upload/', {
         method: 'POST',
         body: formData,
       })
       setMessage(`Upload successful. Job #${job.id} created.`)
     } catch (err) {
-      setError('Upload failed. Check the CSV format and try again.')
+      setError('Upload failed. Check the client name and CSV format, then try again.')
     }
   }
 
@@ -231,14 +218,12 @@ function UploadPage() {
           <div className="form-grid">
             <label>
               Client
-              <select value={clientId} onChange={(event) => setClientId(event.target.value)}>
-                {clients.length === 0 && <option value="">No clients yet</option>}
-                {clients.map((client) => (
-                  <option key={client.id} value={client.id}>
-                    {client.name}
-                  </option>
-                ))}
-              </select>
+              <input
+                type="text"
+                placeholder="Enter client name"
+                value={clientName}
+                onChange={(event) => setClientName(event.target.value)}
+              />
             </label>
             <label>
               Source type
